@@ -41,7 +41,7 @@ def test_env_is_read_and_removed(monkeypatch):
     assert "MCP_AUTH_TOKEN" not in os.environ
 
 
-@pytest.mark.parametrize("token,mode", [("short", ""), ("", "required"), (TOKEN, "off")])
+@pytest.mark.parametrize("token,mode", [("short", ""), ("", ""), ("", "required"), ("", "log"), (TOKEN, "onzin")])
 def test_bad_settings_stop_the_server(monkeypatch, token, mode):
     monkeypatch.setenv("MCP_AUTH_TOKEN", token)
     monkeypatch.setenv("MCP_AUTH_MODE", mode)
@@ -49,7 +49,7 @@ def test_bad_settings_stop_the_server(monkeypatch, token, mode):
         load_auth_from_env()
 
 
-def test_no_settings_means_no_auth(monkeypatch):
+def test_only_explicit_off_disables_auth(monkeypatch):
     monkeypatch.delenv("MCP_AUTH_TOKEN", raising=False)
-    monkeypatch.delenv("MCP_AUTH_MODE", raising=False)
+    monkeypatch.setenv("MCP_AUTH_MODE", "off")
     assert load_auth_from_env() is None

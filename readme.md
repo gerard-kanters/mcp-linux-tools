@@ -4,13 +4,13 @@
 
 MCP Linux Tools is an MCP (Model Context Protocol) server that exposes a secure, whitelisted set of operations on a Linux server. It allows AI assistants (such as VS Code, Claude or Cursor) to perform controlled system administration tasks like reading logs, checking service status, managing cron jobs, running WP-CLI commands, and executing sandboxed Python code—all through a uniform API with strict security constraints.
 
-The server runs as a systemd service and communicates over HTTP. All operations are restricted by configuration (directory and WordPress whitelists, blocked services). Tools return a uniform response contract `{success, data, error, meta}`.
+The server runs as a systemd service and communicates over HTTP. All operations are restricted by configuration (directory, service and WordPress whitelists), and clients need a token. Tools return a uniform response contract `{success, data, error, meta}`.
 
 ## ✨ Features
 
 - **🔍 Metadata & Discovery** – Server info, service policy, WordPress allowed sites
 - **📂 File Operations** – Read files, list directories, head/tail logs (whitelisted paths only)
-- **⚙️ System Services** – Check status, start, stop, reload or restart services (except `services.blocked`)
+- **⚙️ System Services** – Check status; start, stop, reload or restart whitelisted services
 - **🐍 Python Sandbox** – Execute Python code (no network, 8s timeout)
 - **⏰ Cron Management** – List, add, remove, enable/disable cron jobs
 - **🌐 WordPress** – WP-CLI runner, cache flush, plugin/user listing, log tailing
@@ -49,7 +49,7 @@ Edit `config.json` and adjust the settings for your server:
 - Set `server_type` (development or production)
 - Set `server_ip` to your server's IP address
 - Set `server_name` to identify this server
-- Configure directory whitelists, blocked services, and other settings as needed
+- Configure directory whitelists, the service whitelist, and other settings as needed
 
 See the [Configuration](#-configuration) section below for detailed information about all configuration options.
 
@@ -60,7 +60,14 @@ sudo chown root:root /opt/mcp/sandbox
 sudo chmod 755 /opt/mcp/sandbox
 ```
 
-### Step 5: Install Systemd Service
+### Step 5: Create a Token
+The server can run commands as root, so it does not start without a token.
+
+```bash
+sudo sh -c 'umask 077; echo "MCP_AUTH_TOKEN=$(openssl rand -hex 32)" > /etc/mcp-linux-tools.env'
+```
+
+### Step 6: Install Systemd Service
 Create a service file: `/etc/systemd/system/mcp-linux-tools.service`
 
 ```ini
@@ -72,6 +79,7 @@ After=network.target
 Type=simple
 User=root
 WorkingDirectory=/opt/mcp
+EnvironmentFile=/etc/mcp-linux-tools.env
 ExecStart=/opt/mcp/venv/bin/python /opt/mcp/server.py
 Restart=always
 RestartSec=10
@@ -97,28 +105,27 @@ sudo systemctl start mcp-linux-tools.service
 sudo systemctl status mcp-linux-tools.service
 ```
 
-### Step 6: Cursor MCP Configuration
-Add to your Cursor MCP configuration (usually `~/.cursor/mcp.json` or in Cursor settings):
+### Step 7: Client Configuration
+For Cursor, add this to `~/.cursor/mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "linux-tools": {
-      "command": "curl",
-      "args": [
-        "-X", "POST",
-        "http://192.0.2.10:8765/mcp",
-        "-H", "Content-Type: application/json",
-        "-d", "@-"
-      ]
+      "url": "http://192.0.2.10:8765/mcp",
+      "headers": { "Authorization": "Bearer YOUR_TOKEN" }
     }
   }
 }
 ```
 
-Or use direct HTTP transport in Cursor MCP settings with:
-- URL: `http://192.0.2.10:8765/mcp`
-- Transport: HTTP
+For other clients, use HTTP transport with the same URL and `Authorization` header. The token travels unencrypted over plain HTTP: use a trusted network, VPN, SSH tunnel or HTTPS proxy.
+
+### Docker
+```bash
+docker build -t mcp-linux-tools .
+docker run -p 8765:8765 -e MCP_AUTH_TOKEN="$(openssl rand -hex 32)" mcp-linux-tools
+```
 
 ### Verification
 Check if the server is running:
@@ -130,10 +137,12 @@ sudo systemctl status mcp-linux-tools.service
 sudo journalctl -u mcp-linux-tools.service -f
 
 # Test HTTP endpoint
-curl -X POST http://localhost:8765/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","method":"tools/list","id":1}'
+curl -X POST http://localhost:8765/mcp -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -d '{"jsonrpc":"2.0","method":"tools/list","id":1}'
 ```
 
 ### Installing Updates
+**Upgrading from a version without authentication:** create a token (step 5), add the `EnvironmentFile` line to your service file and add the token to your clients. Without a token the updated server does not start.
+
 To update the MCP server:
 
 ```bash
@@ -186,9 +195,12 @@ All configuration is done via `config.json` in the root of the MCP server direct
 #### Authentication
 Set these environment variables for the service, for example through a root-only systemd `EnvironmentFile`:
 - `MCP_AUTH_TOKEN`: Token of at least 32 characters. Clients send it as `Authorization: Bearer <token>`.
-- `MCP_AUTH_MODE`: `required` (default) rejects requests without a valid token; `log` lets them through and logs the client, for use while configuring clients.
+- `MCP_AUTH_MODE`:
+  - `required` (default): rejects requests without a valid token
+  - `log`: lets them through and logs the client, for use while configuring clients
+  - `off`: no authentication. Anyone who can reach the port can run commands as root.
 
-Without these variables there is **no authentication**. The server can run commands as root, so do not expose it that way.
+Without a token the server refuses to start, unless the mode is `off`.
 
 #### Logging
 - `logging.log_file`: Path to log file
@@ -207,7 +219,10 @@ Without these variables there is **no authentication**. The server can run comma
 - `directories.allowed_write`: Directories where write operations are allowed
 
 #### Services
-- `services.blocked`: Services that cannot be started, stopped, reloaded or restarted (by default the MCP server itself). All other systemd services are allowed.
+- `services.whitelist`: Services that can be started, stopped, reloaded or restarted. Use `["*"]` to allow all services. If missing, none are allowed.
+- `services.blocked`: Services that can never be changed, even if whitelisted (default: the MCP server itself).
+
+This prevents mistakes; it is not a security boundary, because `execute_shell_command` can also run `systemctl`.
 
 #### WordPress
 - `wordpress.allowed_sites`: Absolute paths to WordPress roots
@@ -228,13 +243,13 @@ sudo systemctl restart mcp-linux-tools.service
 ### ✅ WHAT IS ALLOWED:
 - **READ Files** (in allowed directories)
 - **VIEW Logs** (system logs)
-- **CHECK Service STATUS** and **START/STOP/RELOAD/RESTART** (except `services.blocked`)
+- **CHECK Service STATUS** and **START/STOP/RELOAD/RESTART** (only whitelisted services)
 - **EXECUTE Python CODE** (sandboxed, no network, 8s timeout)
 - **MANAGE Cron JOBS** (only within MCP-managed section)
 
 ### ❌ WHAT IS NOT ALLOWED:
 - Access to arbitrary directories (strict whitelisting)
-- Changing services listed in `services.blocked`
+- Changing services that are not in `services.whitelist`, or are in `services.blocked`
 - Sudo/root operations
 - Python with network access
 - Modifying system crontab outside MCP section
@@ -260,7 +275,7 @@ Default: `/var/www`, `/opt/`
 
 ## 🛠️ SERVICES
 
-There is no service whitelist: all systemd services can be managed, except those in `services.blocked`. Use `get_service_whitelist()` to query the active policy.
+Only services in `services.whitelist` can be changed, except those in `services.blocked`. The status of any service can be read. Use `get_service_whitelist()` to query the active policy.
 
 ---
 
@@ -268,7 +283,7 @@ There is no service whitelist: all systemd services can be managed, except those
 
 ### 1️⃣ METADATA & DISCOVERY (Read-Only)
 - `get_server_info()` - Server identification (type, IP, name)
-- `get_service_whitelist()` - Service policy (`allow_all` + blocked list)
+- `get_service_whitelist()` - Service policy (whitelist + blocked list)
 - `get_wp_allowed_sites()` - List of allowed WordPress sites
 
 ### 2️⃣ FILE OPERATIONS
@@ -419,7 +434,7 @@ There is no service whitelist: all systemd services can be managed, except those
    - `chown_path()` - Change owner (only /var/www and /opt/)
    - `execute_shell_command()` - Shell commands (use with caution!)
 
-2. **Whitelisting**: Directories and WordPress sites are whitelisted; services use a blocked list. Tools return "Denied" if you work outside the whitelist.
+2. **Whitelisting**: Directories, services and WordPress sites are whitelisted. Tools return "Denied" if you work outside the whitelist.
 
 3. **Service Names**: Different distributions use different service names. For example:
    - DNS: `systemd-resolved`, `bind9`, or `named`

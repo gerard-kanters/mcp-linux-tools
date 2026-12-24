@@ -8,26 +8,32 @@ from starlette.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 
-MODES = ("required", "log")
+MODES = ("required", "log", "off")
 MIN_TOKEN_LENGTH = 32
 
 
 def load_auth_from_env() -> tuple[str, str] | None:
     """
-    Lees MCP_AUTH_TOKEN en MCP_AUTH_MODE; None betekent geen authenticatie.
+    Lees MCP_AUTH_TOKEN en MCP_AUTH_MODE.
+
+    Zonder geldig token volgt een fout. Alleen MCP_AUTH_MODE=off geeft None:
+    bewust geen authenticatie.
 
     De variabelen worden uit de omgeving verwijderd, zodat commando's die via
     de tools draaien het token niet erven.
     """
     token = os.environ.pop("MCP_AUTH_TOKEN", "").strip()
-    mode = os.environ.pop("MCP_AUTH_MODE", "").strip()
-    if not token and not mode:
-        return None
-    mode = mode or "required"
+    mode = os.environ.pop("MCP_AUTH_MODE", "").strip() or "required"
     if mode not in MODES:
         raise RuntimeError(f"MCP_AUTH_MODE must be one of {MODES}")
+    if mode == "off":
+        return None
     if len(token) < MIN_TOKEN_LENGTH:
-        raise RuntimeError(f"MCP_AUTH_TOKEN must be at least {MIN_TOKEN_LENGTH} characters")
+        raise RuntimeError(
+            f"MCP_AUTH_TOKEN must be set to at least {MIN_TOKEN_LENGTH} characters. "
+            "Create one with: openssl rand -hex 32. "
+            "To run without authentication on purpose, set MCP_AUTH_MODE=off."
+        )
     return token, mode
 
 

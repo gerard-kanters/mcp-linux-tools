@@ -13,6 +13,7 @@ class ServerConfig:
     allowed_log_dirs: list[str]
     allowed_read_dirs: list[str]
     allowed_write_dirs: list[str]
+    service_whitelist: set[str]
     service_blocked: set[str]
     max_bytes: int
     max_items: int
@@ -60,6 +61,15 @@ def _require_str_list(cfg: dict[str, Any], path: list[str]) -> list[str]:
     return out
 
 
+def _optional_str_list(cfg: dict[str, Any], path: list[str], default: list[str]) -> list[str]:
+    """Ontbrekend geeft de default; aanwezig maar ongeldig blijft een fout."""
+    try:
+        value = _get_config_value(cfg, path)
+    except RuntimeError:
+        return default
+    return _require_str_list(cfg, path) if value != [] else []
+
+
 def _optional_str(cfg: dict[str, Any], path: list[str], default: str) -> str:
     try:
         value = _get_config_value(cfg, path)
@@ -100,7 +110,8 @@ def load_config(path: pathlib.Path) -> ServerConfig:
         allowed_log_dirs=_require_str_list(raw, ["directories", "allowed_log"]),
         allowed_read_dirs=_require_str_list(raw, ["directories", "allowed_read"]),
         allowed_write_dirs=_require_str_list(raw, ["directories", "allowed_write"]),
-        service_blocked=set(_require_str_list(raw, ["services", "blocked"])),
+        service_whitelist=set(_optional_str_list(raw, ["services", "whitelist"], [])),
+        service_blocked=set(_optional_str_list(raw, ["services", "blocked"], ["mcp-linux-tools"])),
         max_bytes=_require_int(raw, ["limits", "max_bytes"]),
         max_items=_require_int(raw, ["limits", "max_items"]),
         python_bin=_require_str(raw, ["python", "bin"]),

@@ -1,8 +1,11 @@
+import re
 import subprocess
 
 from config import ServerConfig
-from core.errors import DENIED_SERVICE, INTERNAL_ERROR, TIMEOUT
-from core.response import err, ok
+from core.errors import INTERNAL_ERROR, INVALID_INPUT, TIMEOUT
+from core.response import err, err_denied_service, ok
+
+SERVICE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9@._:\\-]*\Z")
 
 
 def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
@@ -10,17 +13,15 @@ def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
         base = name[:-8] if name.endswith(".service") else name
         return {name, base, f"{base}.service"}
 
-    def _is_blocked_service(name: str) -> bool:
-        return bool(_service_aliases(name) & cfg.service_blocked)
-
-    def _deny_if_blocked(name: str, action: str) -> dict | None:
-        if _is_blocked_service(name):
-            return err(
-                DENIED_SERVICE,
-                f"Cannot {action} '{name}' (blocked; would disconnect Cursor)",
-                hint="Check get_service_whitelist() for blocked services",
-                cfg=cfg,
-            )
+    def _deny_if_not_allowed(name: str) -> dict | None:
+        # Weigert ook opties (--all) en patronen (mcp-*), die systemctl zou uitvoeren.
+        if not SERVICE_NAME.match(name):
+            return err(INVALID_INPUT, "Invalid service name", cfg=cfg)
+        aliases = _service_aliases(name)
+        if aliases & cfg.service_blocked:
+            return err_denied_service(name, cfg, "is blocked")
+        if "*" not in cfg.service_whitelist and not aliases & cfg.service_whitelist:
+            return err_denied_service(name, cfg, "is not in services.whitelist")
         return None
 
     def _active_state(name: str) -> str:
@@ -30,7 +31,7 @@ def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
         return st.stderr.strip() if st.stderr else "unknown"
 
     def _run_systemctl(action: str, name: str) -> dict:
-        denied = _deny_if_blocked(name, action)
+        denied = _deny_if_not_allowed(name)
         if denied is not None:
             return denied
         try:
@@ -55,9 +56,10 @@ def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
         """
         Lees de actieve systemd-status van een service.
 
-        Voert `systemctl is-active` uit. Geen whitelist: elke bestaande unit mag
-        worden bevraagd. De MCP-service zelf mag wel status tonen.
+        Alleen-lezen en toegestaan voor elke service.
         """
+        if not SERVICE_NAME.match(name):
+            return err(INVALID_INPUT, "Invalid service name", cfg=cfg)
         try:
             res = subprocess.run(["systemctl", "is-active", name], capture_output=True, text=True, timeout=10)
             if res.returncode == 0:
@@ -75,7 +77,7 @@ def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
         """
         Start een systemd-service via `systemctl start`.
 
-        Alle services zijn toegestaan behalve de blocked-lijst (o.a. de MCP-server zelf).
+        Zie `get_service_whitelist` voor toegestane services.
         """
         return _run_systemctl("start", name)
 
@@ -84,7 +86,7 @@ def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
         """
         Stop een systemd-service via `systemctl stop`.
 
-        Alle services zijn toegestaan behalve de blocked-lijst (o.a. de MCP-server zelf).
+        Zie `get_service_whitelist` voor toegestane services.
         """
         return _run_systemctl("stop", name)
 
@@ -104,8 +106,7 @@ def register_systemd_tools(mcp, cfg: ServerConfig) -> None:
         Herlaad standaard een systemd-service of herstart die expliciet.
 
         Met `force_restart=False` (standaard) voert de tool `systemctl reload` uit;
-        alleen `force_restart=True` voert `systemctl restart` uit. Alle services
-        zijn toegestaan behalve de blocked-lijst (o.a. de MCP-server zelf).
+        alleen `force_restart=True` voert `systemctl restart` uit.
         """
         if not force_restart:
             return _run_systemctl("reload", name)

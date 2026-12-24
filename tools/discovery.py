@@ -25,14 +25,16 @@ def register_discovery_tools(mcp, cfg: ServerConfig) -> None:
         """
         Servicebeleid voor deze server.
 
-        Alle systemd-services mogen via status/start/stop/reload/restart worden
-        beheerd, behalve services in `blocked` (config: services.blocked).
+        Alleen services in `whitelist` mogen worden gestart, gestopt, herladen of
+        herstart (`allow_all`: alle services), behalve die in `blocked`.
+        Status opvragen mag altijd.
         """
         return ok(
             {
-                "allow_all": True,
+                "allow_all": "*" in cfg.service_whitelist,
+                "whitelist": sorted(cfg.service_whitelist),
                 "blocked": sorted(cfg.service_blocked),
-                "actions": ["status", "start", "stop", "reload", "restart"],
+                "actions": ["start", "stop", "reload", "restart"],
             },
             cfg,
         )

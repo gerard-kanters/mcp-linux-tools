@@ -47,7 +47,11 @@ def main() -> None:
         raise
 
     logger = _build_logger(cfg.log_file)
-    auth = load_auth_from_env()
+    try:
+        auth = load_auth_from_env()
+    except RuntimeError as e:
+        logger.error(f"Refusing to start: {e}")
+        sys.exit(1)
     middleware = []
     if auth:
         token, mode = auth

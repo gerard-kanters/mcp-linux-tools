@@ -37,9 +37,20 @@
     "sandbox_cwd": "/opt/mcp/sandbox"
   },
   "services": {
+    "whitelist": [
+      "apache2",
+      "php-fpm",
+      "postfix",
+      "opendkim",
+      "sshd",
+      "docker",
+      "memcached",
+      "named",
+      "postgresql",
+      "odoo"
+    ],
     "blocked": [
-      "mcp-linux-tools",
-      "mcp-linux-tools.service"
+      "mcp-linux-tools"
     ]
   },
   "wordpress": {

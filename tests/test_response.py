@@ -13,6 +13,7 @@ def _mock_cfg():
         allowed_log_dirs=["/var/log"],
         allowed_read_dirs=["/var/log", "/etc", "/var/www"],
         allowed_write_dirs=["/var/www", "/opt"],
+        service_whitelist={"*"},
         service_blocked={"mcp-linux-tools", "mcp-linux-tools.service"},
         max_bytes=524288,
         max_items=500,

@@ -49,12 +49,12 @@ def err_denied_path(path: str, allowed: list[str], cfg: ServerConfig) -> dict:
     )
 
 
-def err_denied_service(name: str, cfg: ServerConfig) -> dict:
-    """Service geblokkeerd (services.blocked)."""
+def err_denied_service(name: str, cfg: ServerConfig, reason: str = "is blocked") -> dict:
+    """Service mag niet worden beheerd."""
     return err(
         DENIED_SERVICE,
-        f"Service '{name}' is blocked",
-        hint="Check get_service_whitelist() for blocked services",
+        f"Service '{name}' {reason}",
+        hint="Check get_service_whitelist() for the service policy",
         cfg=cfg,
     )
 
