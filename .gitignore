@@ -16,3 +16,9 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 *$py.class
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Machine-specific config; overrides config.json when present.
+/config.local.json

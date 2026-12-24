@@ -22,8 +22,20 @@ def register_discovery_tools(mcp, cfg: ServerConfig) -> None:
 
     @mcp.tool
     def get_service_whitelist() -> dict:
-        """Lijst van services die deze server mag beheren (status/restart)."""
-        return ok(sorted(cfg.service_whitelist), cfg)
+        """
+        Servicebeleid voor deze server.
+
+        Alle systemd-services mogen via status/start/stop/reload/restart worden
+        beheerd, behalve services in `blocked` (config: services.blocked).
+        """
+        return ok(
+            {
+                "allow_all": True,
+                "blocked": sorted(cfg.service_blocked),
+                "actions": ["status", "start", "stop", "reload", "restart"],
+            },
+            cfg,
+        )
 
     @mcp.tool
     def get_wp_allowed_sites() -> dict:

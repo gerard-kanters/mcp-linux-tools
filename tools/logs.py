@@ -35,24 +35,16 @@ def register_log_tools(mcp, cfg: ServerConfig) -> None:
     @mcp.tool
     def tail(path: str, n: int = 200) -> dict:
         """
-        Lees de laatste `n` regels van één specifiek logbestand.
+        Lees de laatste `n` regels van een bestand onder `allowed_log_dirs`.
 
-        `path` moet een bestaand bestand onder een geconfigureerde
-        `allowed_log_dirs`-directory zijn. `n` bepaalt hoeveel regels aan
-        `tail -n` worden doorgegeven. De tool is alleen-lezen, heeft een
-        timeout van 10 seconden en retourneert de tekst via de standaard
-        `{success, data, error, meta}`-response.
+        Gebruik `log_search` om alleen relevante regels terug te krijgen.
         """
         return _tail(path, n)
 
     @mcp.tool
     def log_pick_path() -> dict:
         """
-        Kies het eerste bestaande WordPress-debuglog uit de configuratie.
-
-        De kandidaten worden in de volgorde van `wp_log_candidates` getest.
-        De tool wijzigt niets en retourneert alleen het gevonden pad. Als
-        geen kandidaat een bestaand bestand is, volgt een `NOT_FOUND`-fout.
+        Geef het pad van het eerste bestaande WordPress-debuglog uit de configuratie.
         """
         p = _pick_wp_log_path()
         if p:
@@ -62,18 +54,9 @@ def register_log_tools(mcp, cfg: ServerConfig) -> None:
     @mcp.tool
     def log_search(keywords: list[str], path: str | None = None, n: int = 400) -> dict:
         """
-        Zoek letterlijke trefwoorden in de laatste regels van een logbestand.
+        Geef uit de laatste `n` logregels alleen die met minstens één van de `keywords`.
 
-        `keywords` moet minimaal één niet-lege tekenreeks bevatten; een regel
-        wordt opgenomen als één van de trefwoorden erin voorkomt. De vergelijking
-        is hoofdlettergevoelig. Met `path` wordt een specifiek bestaand bestand
-        onder `allowed_log_dirs` gekozen. Zonder `path` gebruikt de tool het
-        eerste bestaande bestand uit `wp_log_candidates`; als dat ontbreekt volgt
-        een `NOT_FOUND`-fout. `n` bepaalt hoeveel laatste regels vóór filtering
-        worden gelezen. De tool is alleen-lezen en retourneert het gebruikte pad
-        en uitsluitend de overeenkomende regels via
-        `{success, data, error, meta}`. Gebruik `tail` wanneer geen filtering
-        nodig is.
+        Zoekt letterlijk en hoofdlettergevoelig. Zonder `path` wordt het WordPress-debuglog gebruikt; anders moet `path` onder `allowed_log_dirs` staan.
         """
         safe_keywords = [keyword for keyword in keywords if keyword]
         if not safe_keywords:

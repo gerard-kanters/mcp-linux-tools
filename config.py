@@ -9,13 +9,11 @@ class ServerConfig:
     server_type: str
     server_ip: str
     server_name: str
-    server_host: str
-    server_port: int
     log_file: str
     allowed_log_dirs: list[str]
     allowed_read_dirs: list[str]
     allowed_write_dirs: list[str]
-    service_whitelist: set[str]
+    service_blocked: set[str]
     max_bytes: int
     max_items: int
     python_bin: str
@@ -23,6 +21,8 @@ class ServerConfig:
     wp_allowed_sites: list[str]
     wp_bin_candidates: list[str]
     wp_log_candidates: list[str]
+    server_host: str = "0.0.0.0"
+    server_port: int = 8765
 
 
 def _get_config_value(cfg: dict[str, Any], path: list[str]) -> Any:
@@ -96,13 +96,11 @@ def load_config(path: pathlib.Path) -> ServerConfig:
         server_type=_require_str(raw, ["server_type"]),
         server_ip=_require_str(raw, ["server_ip"]),
         server_name=_require_str(raw, ["server_name"]),
-        server_host=_optional_str(raw, ["server", "host"], "0.0.0.0"),
-        server_port=_optional_int(raw, ["server", "port"], 8765),
         log_file=_require_str(raw, ["logging", "log_file"]),
         allowed_log_dirs=_require_str_list(raw, ["directories", "allowed_log"]),
         allowed_read_dirs=_require_str_list(raw, ["directories", "allowed_read"]),
         allowed_write_dirs=_require_str_list(raw, ["directories", "allowed_write"]),
-        service_whitelist=set(_require_str_list(raw, ["services", "whitelist"])),
+        service_blocked=set(_require_str_list(raw, ["services", "blocked"])),
         max_bytes=_require_int(raw, ["limits", "max_bytes"]),
         max_items=_require_int(raw, ["limits", "max_items"]),
         python_bin=_require_str(raw, ["python", "bin"]),
@@ -110,4 +108,6 @@ def load_config(path: pathlib.Path) -> ServerConfig:
         wp_allowed_sites=_require_str_list(raw, ["wordpress", "allowed_sites"]),
         wp_bin_candidates=_require_str_list(raw, ["wordpress", "bin_candidates"]),
         wp_log_candidates=_require_str_list(raw, ["wordpress", "log_candidates"]),
+        server_host=_optional_str(raw, ["server", "host"], "0.0.0.0"),
+        server_port=_optional_int(raw, ["server", "port"], 8765),
     )

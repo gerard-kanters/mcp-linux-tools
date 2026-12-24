@@ -9,8 +9,10 @@ import sys
 import time
 
 from fastmcp import FastMCP
+from starlette.middleware import Middleware
 
 from config import load_config
+from core.auth import TokenAuthMiddleware, load_auth_from_env
 from register_tools import register_all_tools
 
 
@@ -35,7 +37,9 @@ def _build_logger(log_file: str) -> logging.Logger:
 
 
 def main() -> None:
-    config_path = pathlib.Path(__file__).parent / "config.json"
+    base = pathlib.Path(__file__).parent
+    local_config = base / "config.local.json"
+    config_path = local_config if local_config.exists() else base / "config.json"
     try:
         cfg = load_config(config_path)
     except Exception as e:
@@ -43,6 +47,14 @@ def main() -> None:
         raise
 
     logger = _build_logger(cfg.log_file)
+    auth = load_auth_from_env()
+    middleware = []
+    if auth:
+        token, mode = auth
+        middleware.append(Middleware(TokenAuthMiddleware, token=token, mode=mode))
+        logger.info(f"Token authentication: {mode}")
+    else:
+        logger.warning("Token authentication is OFF: anyone who can reach this port has full access")
     mcp = FastMCP(cfg.server_name)
     register_all_tools(mcp, cfg)
 
@@ -68,6 +80,7 @@ def main() -> None:
                     host=cfg.server_host,
                     port=cfg.server_port,
                     path="/mcp",
+                    middleware=middleware,
                     stateless_http=True,
                     log_level="info",
                 )
@@ -78,6 +91,7 @@ def main() -> None:
                     host=cfg.server_host,
                     port=cfg.server_port,
                     path="/mcp",
+                    middleware=middleware,
                     log_level="info",
                 )
             break

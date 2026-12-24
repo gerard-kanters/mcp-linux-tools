@@ -4,13 +4,13 @@
 
 MCP Linux Tools is an MCP (Model Context Protocol) server that exposes a secure, whitelisted set of operations on a Linux server. It allows AI assistants (such as VS Code, Claude or Cursor) to perform controlled system administration tasks like reading logs, checking service status, managing cron jobs, running WP-CLI commands, and executing sandboxed Python code—all through a uniform API with strict security constraints.
 
-The server runs as a systemd service and communicates over HTTP. All operations are restricted by configurable whitelists (directories, services, WordPress sites). Tools return a uniform response contract `{success, data, error, meta}`.
+The server runs as a systemd service and communicates over HTTP. All operations are restricted by configuration (directory and WordPress whitelists, blocked services). Tools return a uniform response contract `{success, data, error, meta}`.
 
 ## ✨ Features
 
-- **🔍 Metadata & Discovery** – Server info, service whitelist, WordPress allowed sites
+- **🔍 Metadata & Discovery** – Server info, service policy, WordPress allowed sites
 - **📂 File Operations** – Read files, list directories, head/tail logs (whitelisted paths only)
-- **⚙️ System Services** – Check status, reload or restart whitelisted services
+- **⚙️ System Services** – Check status, start, stop, reload or restart services (except `services.blocked`)
 - **🐍 Python Sandbox** – Execute Python code (no network, 8s timeout)
 - **⏰ Cron Management** – List, add, remove, enable/disable cron jobs
 - **🌐 WordPress** – WP-CLI runner, cache flush, plugin/user listing, log tailing
@@ -49,7 +49,7 @@ Edit `config.json` and adjust the settings for your server:
 - Set `server_type` (development or production)
 - Set `server_ip` to your server's IP address
 - Set `server_name` to identify this server
-- Configure directory whitelists, service whitelist, and other settings as needed
+- Configure directory whitelists, blocked services, and other settings as needed
 
 See the [Configuration](#-configuration) section below for detailed information about all configuration options.
 
@@ -107,7 +107,7 @@ Add to your Cursor MCP configuration (usually `~/.cursor/mcp.json` or in Cursor 
       "command": "curl",
       "args": [
         "-X", "POST",
-        "http://192.168.1.22:8765/mcp",
+        "http://192.0.2.10:8765/mcp",
         "-H", "Content-Type: application/json",
         "-d", "@-"
       ]
@@ -117,7 +117,7 @@ Add to your Cursor MCP configuration (usually `~/.cursor/mcp.json` or in Cursor 
 ```
 
 Or use direct HTTP transport in Cursor MCP settings with:
-- URL: `http://192.168.1.22:8765/mcp`
+- URL: `http://192.0.2.10:8765/mcp`
 - Transport: HTTP
 
 ### Verification
@@ -170,7 +170,7 @@ All tools return a uniform response contract: `{success, data, error, meta}`.
 
 ## ⚙️ Configuration
 
-All configuration is done via `config.json` in the root of the MCP server directory (`/opt/mcp/config.json`).
+All configuration is done via `config.json` in the root of the MCP server directory. If `config.local.json` exists there, it is used instead of `config.json`; it is ignored by git, so keep machine-specific settings in it.
 
 ### Configuration Sections
 
@@ -182,6 +182,13 @@ All configuration is done via `config.json` in the root of the MCP server direct
 #### Server Listen (optional)
 - `server.host`: Bind address (default: "0.0.0.0")
 - `server.port`: HTTP port (default: 8765)
+
+#### Authentication
+Set these environment variables for the service, for example through a root-only systemd `EnvironmentFile`:
+- `MCP_AUTH_TOKEN`: Token of at least 32 characters. Clients send it as `Authorization: Bearer <token>`.
+- `MCP_AUTH_MODE`: `required` (default) rejects requests without a valid token; `log` lets them through and logs the client, for use while configuring clients.
+
+Without these variables there is **no authentication**. The server can run commands as root, so do not expose it that way.
 
 #### Logging
 - `logging.log_file`: Path to log file
@@ -200,7 +207,7 @@ All configuration is done via `config.json` in the root of the MCP server direct
 - `directories.allowed_write`: Directories where write operations are allowed
 
 #### Services
-- `services.whitelist`: List of service names that can be managed
+- `services.blocked`: Services that cannot be started, stopped, reloaded or restarted (by default the MCP server itself). All other systemd services are allowed.
 
 #### WordPress
 - `wordpress.allowed_sites`: Absolute paths to WordPress roots
@@ -221,13 +228,13 @@ sudo systemctl restart mcp-linux-tools.service
 ### ✅ WHAT IS ALLOWED:
 - **READ Files** (in allowed directories)
 - **VIEW Logs** (system logs)
-- **CHECK Service STATUS** and **RESTART** (only whitelisted services)
+- **CHECK Service STATUS** and **START/STOP/RELOAD/RESTART** (except `services.blocked`)
 - **EXECUTE Python CODE** (sandboxed, no network, 8s timeout)
 - **MANAGE Cron JOBS** (only within MCP-managed section)
 
 ### ❌ WHAT IS NOT ALLOWED:
 - Access to arbitrary directories (strict whitelisting)
-- Services **STOP/START/ENABLE** (only restart allowed)
+- Changing services listed in `services.blocked`
 - Sudo/root operations
 - Python with network access
 - Modifying system crontab outside MCP section
@@ -251,22 +258,9 @@ Default: `/var/www`, `/opt/`
 
 ---
 
-## 🛠️ ALLOWED SERVICES (SERVICE_WHITELIST)
+## 🛠️ SERVICES
 
-The service whitelist is configured in `config.json` under `services.whitelist`. Only services in this list can be checked or restarted.
-
-**Default whitelist** (as configured in config.json):
-- `apache2` - Apache webserver
-- `php8.4-fpm` - PHP FastCGI Process Manager
-- `postfix` - Mail server
-- `opendkim` - DomainKeys email authentication
-- `sshd` - SSH daemon
-- `docker` - Container runtime
-- `memcached` - Memory cache daemon
-- `postgresql` - PostgreSQL database server
-- `odoo` - Odoo ERP system
-
-**Note**: Service names may vary by distribution. Use `get_service_whitelist()` to query the active whitelist.
+There is no service whitelist: all systemd services can be managed, except those in `services.blocked`. Use `get_service_whitelist()` to query the active policy.
 
 ---
 
@@ -274,7 +268,7 @@ The service whitelist is configured in `config.json` under `services.whitelist`.
 
 ### 1️⃣ METADATA & DISCOVERY (Read-Only)
 - `get_server_info()` - Server identification (type, IP, name)
-- `get_service_whitelist()` - List of manageable services
+- `get_service_whitelist()` - Service policy (`allow_all` + blocked list)
 - `get_wp_allowed_sites()` - List of allowed WordPress sites
 
 ### 2️⃣ FILE OPERATIONS
@@ -289,6 +283,8 @@ The service whitelist is configured in `config.json` under `services.whitelist`.
 
 ### 3️⃣ SYSTEM SERVICES
 - `service_status(name)` - Check status (Read-Only)
+- `start_service(name)` - Start service ⚠️
+- `stop_service(name)` - Stop service ⚠️
 - `reload_service(name)` - Reload service via `systemctl reload` (preferred action, low impact)
 - `restart_service(name, force_restart)` - Service modification: default is reload, use `force_restart=True` for full restart ⚠️ (Live impact!)
 
@@ -367,14 +363,14 @@ The service whitelist is configured in `config.json` under `services.whitelist`.
 ### WordPress Cache Flush:
 ```json
 {"tool": "wp_cache_flush", "args": {
-  "site_path": "/var/www/netcare.nl"
+  "site_path": "/var/www/example.com"
 }}
 ```
 
 ### WordPress Plugin List:
 ```json
 {"tool": "wp_plugin_list", "args": {
-  "site_path": "/var/www/netcare.nl"
+  "site_path": "/var/www/example.com"
 }}
 ```
 
@@ -416,14 +412,14 @@ The service whitelist is configured in `config.json` under `services.whitelist`.
 ## ⚠️ IMPORTANT NOTES FOR LLMs
 
 1. **Read-Only Default**: Most tools are read-only. Write operations are limited to:
-   - `reload_service()` / `restart_service()` - Service reload/restart
+   - `start_service()` / `stop_service()` / `reload_service()` / `restart_service()` - Service changes
    - `cron_add/remove/enable()` - Cron modifications
    - `create_directory()` - Create directory (only /var/www and /opt/)
    - `chmod_file()` - Change file permissions (only /var/www and /opt/)
    - `chown_path()` - Change owner (only /var/www and /opt/)
    - `execute_shell_command()` - Shell commands (use with caution!)
 
-2. **Whitelisting**: Everything is whitelisted. Tools return "Denied" if you work outside the whitelist.
+2. **Whitelisting**: Directories and WordPress sites are whitelisted; services use a blocked list. Tools return "Denied" if you work outside the whitelist.
 
 3. **Service Names**: Different distributions use different service names. For example:
    - DNS: `systemd-resolved`, `bind9`, or `named`
